@@ -1,9 +1,9 @@
-# context-size-check.ps1 — UserPromptSubmit hook
+# context-size-check.ps1 - UserPromptSubmit hook
 # Stats docs/context/*.md against per-file caps. Emits ONE warning line into
 # context when any file is over cap; silent (no output) when all are under.
-# Always exits 0 — never blocks the turn.
+# Always exits 0 - never blocks the turn.
 # SINGLE SOURCE OF TRUTH for cap values: CLAUDE.md and /compact-context read
-# the caps from this table — edit them here only.
+# the caps from this table - edit them here only.
 $ErrorActionPreference = 'SilentlyContinue'
 
 $root = $env:CLAUDE_PROJECT_DIR

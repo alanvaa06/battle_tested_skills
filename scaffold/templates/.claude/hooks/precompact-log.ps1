@@ -1,11 +1,13 @@
-# precompact-log.ps1 — PreCompact hook
+# precompact-log.ps1 - PreCompact hook
 # PreCompact cannot inject instructions into the compaction prompt (verified
-# against docs) — so this only leaves a forensic marker in sesion-log.md:
+# against docs) - so this only leaves a forensic marker in sesion-log.md:
 # anything decided before this line may have been summarized away. Helps
 # reconstruct where context was lost when reading the log later.
 $ErrorActionPreference = 'SilentlyContinue'
 
-$null = [Console]::In.ReadToEnd()
+# Drain stdin (payload unused). Same UTF-8 reader as the other hooks.
+$stdin = New-Object System.IO.StreamReader([Console]::OpenStandardInput(), [System.Text.UTF8Encoding]::new($false))
+$null = $stdin.ReadToEnd()
 
 $root = $env:CLAUDE_PROJECT_DIR
 if (-not $root) { $root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent }

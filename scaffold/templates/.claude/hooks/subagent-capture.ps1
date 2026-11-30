@@ -1,4 +1,4 @@
-# subagent-capture.ps1 — SubagentStop hook
+# subagent-capture.ps1 - SubagentStop hook
 # Appends each finished subagent's final message (truncated) to
 # docs/context/results.md, so subagent outcomes survive compaction and session
 # end without spending any context tokens. The over-cap cycle in
@@ -6,12 +6,15 @@
 #
 # Guard rails, learned the hard way: the previous version defaulted the agent
 # name to 'subagent' whenever the payload lacked one, so ANY invocation of this
-# hook wrote a line — including turns where no subagent ever ran. It also
+# hook wrote a line - including turns where no subagent ever ran. It also
 # replaced every non-ASCII char with '?' and appended in ANSI, which mangled
 # accented Spanish. Both are fixed below.
 $ErrorActionPreference = 'SilentlyContinue'
 
-$raw = [Console]::In.ReadToEnd()
+# The host sends UTF-8. [Console]::In decodes with the console code page
+# (437/850 on a plain Windows session) and turns accents into box characters.
+$stdin = New-Object System.IO.StreamReader([Console]::OpenStandardInput(), [System.Text.UTF8Encoding]::new($false))
+$raw = $stdin.ReadToEnd()
 if (-not $raw) { exit 0 }
 
 $data = $raw | ConvertFrom-Json

@@ -1,6 +1,6 @@
 ---
 name: scaffold
-description: Verify or create a project's context system — a docs/context/ working memory (memory, lessons, todo, results, sesion-log), a CLAUDE.md that reads it ON DEMAND (never bulk), hard size caps enforced by a UserPromptSubmit hook + /compact-context command, state-capture hooks (SubagentStop, SessionEnd, PreCompact), companion skills (python-standards, excel-standards), and a project-specific system persona. Idempotent, brings a project up to the convention and no-ops if it already conforms. Use whenever the user says "scaffold", "set up the context system", "add the docs/context convention", "wire up the caps hook", "initialize CLAUDE.md", or starts work in a repo that has no docs/context/ or a CLAUDE.md missing the on-demand-read convention.
+description: Verify or create a project's context system — a docs/context/ working memory (memory, lessons, todo, results, sesion-log), a CLAUDE.md that reads it ON DEMAND (never bulk), hard size caps enforced by a UserPromptSubmit hook + /compact-context command, state-capture hooks (SubagentStop, SessionEnd, PreCompact), companion standards skills picked by the project's stack (python-standards, excel-standards, quant-research-standards, next-motion-standards, windows-shell-standards), and a project-specific system persona. Idempotent, brings a project up to the convention and no-ops if it already conforms. Use whenever the user says "scaffold", "set up the context system", "add the docs/context convention", "wire up the caps hook", "initialize CLAUDE.md", or starts work in a repo that has no docs/context/ or a CLAUDE.md missing the on-demand-read convention.
 disable-model-invocation: true
 ---
 
@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 Idempotent. Brings the current project up to the **context-system convention** and changes nothing if it already conforms. Run it on a fresh repo to set everything up, or on an existing one to check and fill only the gaps.
 
-The convention has one core idea: `docs/context/` is durable working memory that is read **on demand**, not bulk-loaded every turn, and is kept small by **hard caps** that a hook watches and a `/compact-context` command enforces. State-capture hooks make the memory survive what the model forgets: `SubagentStop` appends each subagent's final line to `results.md`, `SessionEnd` stubs `sesion-log.md` when no entry was written, `PreCompact` marks compaction points. CLAUDE.md teaches the project's Claude to use it all under a project-specific persona. Coding/design standards live in companion **skills** (`python-standards`, `excel-standards`), not in CLAUDE.md prose; agent work is covered by the agent-cycle plugin — skill descriptions trigger structurally; CLAUDE.md read-this-file instructions degrade over long sessions.
+The convention has one core idea: `docs/context/` is durable working memory that is read **on demand**, not bulk-loaded every turn, and is kept small by **hard caps** that a hook watches and a `/compact-context` command enforces. State-capture hooks make the memory survive what the model forgets: `SubagentStop` appends each subagent's final line to `results.md`, `SessionEnd` stubs `sesion-log.md` when no entry was written, `PreCompact` marks compaction points. CLAUDE.md teaches the project's Claude to use it all under a project-specific persona. Coding/design standards live in companion **skills**, required per stack (see *Companion skills by stack*), not in CLAUDE.md prose; agent work is covered by the agent-cycle plugin — skill descriptions trigger structurally; CLAUDE.md read-this-file instructions degrade over long sessions.
 
 Templates live in `./templates/` next to this SKILL.md (resolve relative to the skill's own directory). They are source: copy from them, and make edits in the copy, never in the template.
 
@@ -34,7 +34,11 @@ Two traps in one payload:
 
 A gate that substitutes a default name for a missing `agent_type` writes on every turn. When auditing, a `subagent-capture.ps1` that lacks the non-empty-`agent_type` gate is **non-conforming**, and `results.md` lines matching `subagent subagent:` are contamination, not history.
 
-Corollary for any hook added later: write UTF-8 explicitly (`[System.IO.File]::AppendAllText` with `UTF8Encoding`), because `Add-Content` defaults to ANSI and mangles accented text into `implementaci??n`.
+Corollary for any hook added later: UTF-8 explicitly on both sides.
+
+- **Write** with `[System.IO.File]::AppendAllText` and `UTF8Encoding`, because `Add-Content` defaults to ANSI and mangles accented text into `implementaci??n`.
+- **Read** the payload from `[Console]::OpenStandardInput()` through a `StreamReader` with `UTF8Encoding`. `[Console]::In` decodes with the console code page, so a UTF-8 payload read under code page 437 writes `Revisi├│n` (reproduced 2026-11-29). A hook copy that still calls `[Console]::In.ReadToEnd()` is **non-conforming**.
+- Keep the `.ps1` source ASCII, comments included: Windows PowerShell 5.1 reads a BOM-less script as ANSI.
 
 ## Templates layout (source)
 
@@ -54,7 +58,21 @@ templates/
     prd/README.md
 ```
 
-The companion skills `python-standards` and `excel-standards` are not templates: they live as sibling skills next to this one (`../python-standards/`, `../excel-standards/`, resolved relative to this SKILL.md) and are installed globally by the repo's installer.
+The companion skills are not templates: they live as sibling skills next to this one (`../<name>/`, resolved relative to this SKILL.md) and are installed globally by the repo's installer.
+
+## Companion skills by stack
+
+A project needs only the standards its stack uses. Requiring all of them everywhere reports a Next.js landing as non-conforming for lacking an Excel skill, and a project copy of an unused skill is a description that triggers on nothing. Detect the stack from evidence in the repo, then require the matching rows.
+
+| Skill | Required when the repo has |
+|---|---|
+| `windows-shell-standards` | Always. The hooks this skill installs are PowerShell, so every scaffolded project carries `.ps1` files. |
+| `python-standards` | Any `*.py` or `*.ipynb`, or a `pyproject.toml` / `requirements*.txt`. |
+| `excel-standards` | Any `*.xlsx` / `*.xlsm`, or `openpyxl`, `xlsxwriter` or `xlwings` among the dependencies. |
+| `quant-research-standards` | `python-standards` applies, and the dependencies include a market-data or quant library (`yfinance`, `fredapi`, `quantstats`, `empyrical`, `statsmodels`, `cvxpy`, `QuantLib`), or source paths name a backtest, signal, factor, portfolio or returns module. |
+| `next-motion-standards` | A `package.json` that depends on `next`, or on `gsap` or `lenis`. |
+
+Skip `node_modules`, virtual environments, build output and `.claude/worktrees` when looking for evidence. A row with no evidence is `n/a`, not `missing`. On an empty repo there is no evidence yet: take the stack from the Step 2 answers, require what they imply, and say that re-running scaffold once code exists picks up the rest. If the quant row is a judgment call, ask one question; don't guess.
 
 ## What "compliant" means — the checklist
 
@@ -72,13 +90,13 @@ A project conforms when ALL of these hold. Use this same list to audit (Step 1) 
    - `results.md` contains no lines matching `subagent subagent:` — those are contamination from the buggy gate, not history. Lines with a real agent name (`subagent Explore:`, `subagent general-purpose:`) are genuine and must be preserved.
 5. `.claude/commands/compact-context.md` exists.
 6. `.claude/settings.json` registers all four hook events (`UserPromptSubmit`, `SubagentStop`, `SessionEnd`, `PreCompact`) with commands referencing the scripts above.
-7. Skills `python-standards` and `excel-standards` are available: present in `~/.claude/skills/` (preferred) **or** in the project's `.claude/skills/`. Global presence satisfies this — do NOT also install project copies (double registration = duplicate triggering).
+7. Every companion skill the stack requires (see *Companion skills by stack*) is available: present in `~/.claude/skills/` (preferred) **or** in the project's `.claude/skills/`. Global presence satisfies this — do NOT also install project copies (double registration = duplicate triggering). Skills the stack does not require are `n/a` and are never installed into the project.
 
 Note the deliberate spelling `sesion-log.md` (one `s`) — the hooks key on that exact name, so don't "correct" it.
 
 ## Step 1 — Audit (read before you write)
 
-Check every checklist item against the current working directory (for item 7, also check `~/.claude/skills/`). Produce a short table: each item `present` / `missing` / `non-conforming`. **Report it before changing anything.**
+Check every checklist item against the current working directory. For item 7, first detect the stack and name the evidence for each required skill (`python-standards: pyproject.toml`), then check `~/.claude/skills/` and the project's `.claude/skills/`. Produce a short table: each item `present` / `missing` / `non-conforming`, with one row per companion skill (`present` / `missing` / `n/a`). **Report it before changing anything.**
 
 If every item is present and conforming → say so plainly and stop. This is a true no-op: don't re-run the persona interview, don't rewrite files, don't reformat. An already-scaffolded repo should cost the user nothing.
 
@@ -110,7 +128,7 @@ For each item the audit marked `missing`, copy it from `templates/` to the same 
 - `{{PROJECT_NAME}}` → the repo/working-dir name.
 - `{{SYSTEM_PERSONA}}` → the Step 2 persona text.
 
-**Skills (checklist item 7) are the exception to "same relative path":** if a skill is missing both globally and in the project, copy the sibling skill `../<name>/` to the **project's** `.claude/skills/<name>/`. If it exists globally, do nothing — never create a project copy alongside a global one.
+**Skills (checklist item 7) are the exception to "same relative path":** if a required skill is missing both globally and in the project, copy the sibling skill `../<name>/` to the **project's** `.claude/skills/<name>/`. If it exists globally, do nothing — never create a project copy alongside a global one.
 
 For items the audit marked **`non-conforming`** (the file exists but is wrong — e.g. a CLAUDE.md with no on-demand rule, a CLAUDE.md that hardcodes cap values, or `settings.json` with other hooks but not these), do NOT silently overwrite. Ask:
 
@@ -154,6 +172,7 @@ Re-run the Step 1 checklist. Confirm every item now `present`/`conforming`.
 **Smoke-test `subagent-capture.ps1` before reporting.** It is the only hook that writes user-visible content on someone else's trigger, and a broken gate is silent. Feed it two synthetic payloads and check `results.md`:
 
 ```powershell
+$OutputEncoding = [System.Text.UTF8Encoding]::new($false)   # 5.1 pipes ASCII to native programs otherwise: the accents below would arrive as '?'
 $before = (Get-Content docs\context\results.md).Count
 # 1. ambient turn — MUST NOT write
 '{"hook_event_name":"SubagentStop","agent_id":"x","agent_type":"","last_assistant_message":"hola"}' |
@@ -164,11 +183,11 @@ $before = (Get-Content docs\context\results.md).Count
 (Get-Content docs\context\results.md).Count - $before   # expect exactly 1
 ```
 
-Remove the test line afterwards. If case 1 writes anything, the gate is wrong — fix it before reporting the project as conforming.
+Remove the test line afterwards. If case 1 writes anything, the gate is wrong. If the line from case 2 shows `?` or box characters where the accents were, the hook is reading stdin with `[Console]::In` (see *Hook contract*). Fix either before reporting the project as conforming.
 
 Then report:
 - created / kept / overwritten / merged, per file;
-- where each skill was satisfied (global / project copy / installed now);
+- per companion skill: the stack evidence that required it and where it was satisfied (global / project copy / installed now), or `n/a`;
 - the persona used (default or custom one-liner);
 - prefill counts if Step 4 ran;
 - a reminder that the hooks are live from the next turn/session events and `/compact-context` is available.
