@@ -1,11 +1,13 @@
-# session-end-log.ps1 — SessionEnd hook
+# session-end-log.ps1 - SessionEnd hook
 # Appends a bare date stub to docs/context/sesion-log.md when a session ends,
 # so the log never has silent gaps even when the model forgot to write its
-# line. Max one auto-stub per day — a substantive entry for today (written by
+# line. Max one auto-stub per day - a substantive entry for today (written by
 # the model per CLAUDE.md Task Management) suppresses the stub.
 $ErrorActionPreference = 'SilentlyContinue'
 
-$data = [Console]::In.ReadToEnd() | ConvertFrom-Json
+# Read stdin as UTF-8 bytes; [Console]::In would decode with the console code page.
+$stdin = New-Object System.IO.StreamReader([Console]::OpenStandardInput(), [System.Text.UTF8Encoding]::new($false))
+$data = $stdin.ReadToEnd() | ConvertFrom-Json
 
 $root = $env:CLAUDE_PROJECT_DIR
 if (-not $root) { $root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent }

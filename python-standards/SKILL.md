@@ -1,6 +1,6 @@
 ---
 name: python-standards
-description: Robust Python coding standards scaled to the kind of code — library, unattended script, or notebook and analysis. Enums, dataclasses, Protocols, dependency injection, composition, type annotations, exceptions and warnings, NaN handling, explicit dates and paths, pandas, notebooks, pytest/hypothesis/mutation testing. Use whenever writing, refactoring, or reviewing ANY Python code — modules, scripts, notebooks, agents, CLI tools, tests, or Python embedded in a larger task — even if the user doesn't mention standards, typing, or best practices.
+description: Robust Python coding standards scaled to the kind of code — library, unattended script, or notebook and analysis. Enums, dataclasses, Protocols, dependency injection, composition, type annotations, exceptions and warnings, NaN handling, explicit dates and paths, explicit text encodings, knowing which interpreter and package copy actually runs, pandas, notebooks, pytest/hypothesis/mutation testing with tests that exercise the real path. Use whenever writing, refactoring, or reviewing ANY Python code — modules, scripts, notebooks, agents, CLI tools, tests, or Python embedded in a larger task — even if the user doesn't mention standards, typing, or best practices.
 ---
 
 # Robust Python
@@ -23,6 +23,7 @@ Code that loads, transforms or caches tabular data also follows [references/data
 
 ## Reporting checks
 - Report only what ran. A check whose tool is missing (no `mypy`, no `ruff`, Hypothesis not installed) is reported as **not run**, never as passed; then check by reading the code, and say that is what you did.
+- A tool listed in `pyproject.toml` is not necessarily installed. Confirm it in the environment that runs the code (`python -m mypy --version`, `python -m ruff --version`) before calling its check run.
 - **Why**: a "passed" that never ran stops the next person from looking.
 
 ## Any code
@@ -68,6 +69,21 @@ These hold for every file, however small.
 - **Why**: partial output looks like full output; a backtest read halfway describes a different strategy.
 - **Verification**: the reader checks a completion marker (exit code, expected row count, a done file) before loading results.
 
+### Text files and console output
+- Every text `open()`, `Path.read_text()` and `Path.write_text()` names its encoding: `encoding="utf-8"`. Files handed to the `csv` module are also opened with `newline=""`.
+- Strip a value read from a text file before using it as an identifier (`line.strip()`). A file with Windows line endings that arrives through bytes, a shell, or `newline=""` keeps its `\r`.
+- Text sent to a console (`print`, logging, argparse help) stays ASCII (`->`, `[ok]`), unless the program sets the stream itself (`sys.stdout.reconfigure(encoding="utf-8")`).
+- **Why**: before Python 3.15 the default encoding is the machine's locale, which on Windows is a legacy code page. The same script writes different bytes on two machines, an accented name comes back as mojibake, an arrow in a `print` raises `UnicodeEncodeError` halfway through a job, and a ticker read as `ABC\r` gets an HTTP 400.
+- **Verification**: `python -X warn_default_encoding -W error::EncodingWarning -m pytest` fails on any call that relies on the default; or `ruff` preview rule `PLW1514`; or grep `open(`, `read_text(` and `write_text(` for calls without `encoding=`.
+
+### The code that runs is the code you edited
+- Before trusting a run, know which interpreter and which copy of the package loaded: `python -c "import sys, pkg; print(sys.executable, pkg.__file__)"`. When an edit "doesn't take", check this before debugging anything else.
+- An editable install points at one checkout. A second checkout that shares the environment (a git worktree, a copy of the repo) imports the first one's code, and running `pip install -e` there repoints the link for both. Give the second checkout its own environment, or run it through the test runner's path setting (`pythonpath` in the pytest config).
+- Command-line work is done when the documented command runs from a fresh shell through the installed entry point, with no `PYTHONPATH` set by hand.
+- On Windows, `python` on `PATH` can be the Microsoft Store stub and not an interpreter. Call the environment's interpreter by path (`.venv\Scripts\python.exe`) or activate the environment first.
+- **Why**: tests pass against one copy while the user runs another, so a feature that "works" fails on first use, or a fix is edited into a file nothing imports.
+- **Verification**: the printed `__file__` is inside the checkout being edited; the documented command succeeds in a newly opened shell.
+
 ## Library level: defining your own types
 
 Everything below applies to library code. The table at the top says which of these sections a script also takes; notebooks take none of them.
@@ -104,11 +120,18 @@ Everything below applies to library code. The table at the top says which of the
 ### Testing (pytest)
 - Use pytest. Write unit tests. Arrange-Act-Assert. Use fixtures for setup.
 - Test behavior and properties, not only single data points.
-- **Verification**: Run `pytest`; all tests pass and failures have clear messages.
+- Keep at least one test per user-facing path that runs the real thing end to end (the real `main()`, the real report build) on tiny inputs. A `--help` smoke test doesn't count: it never reaches the wiring.
+- A fixture that stands in for an external source copies that source's shape as well as its values: dtypes, timezone-aware or naive timestamps, how missing values arrive, and indexes that differ between series the way real ones do. Build it from a recorded real sample where you can.
+- Assert the value, not only the shape. Give the parameter under test a non-default value, so a function that ignores it fails.
+- A skipped test is not a pass. A suite gated on an environment variable (database URL, API key) fails loudly in CI when the variable is missing; report "N passed, M skipped", never "all green".
+- Importing a module changes no global state: no environment loading, logging setup or client creation at import time. Do that in `main()`.
+- **Why**: mocks and synthetic fixtures agree with the code's assumptions by construction, so the first real run is where those assumptions meet the data. An import with side effects can hand a test real credentials.
+- **Verification**: Run `pytest -rs`; all tests pass, failures have clear messages, and every skip is listed with a reason you accept. Break the real path on purpose (rename an argument at one call site) and at least one test fails.
 
 ### Property-based testing (hypothesis)
 - Use Hypothesis when it is installed (or the project already depends on it); don't add the dependency just to satisfy this rule. Define strategies (e.g. `st.integers()`, `st.lists()`) for generated data.
 - Aim to find edge cases (e.g. division by zero, empty lists) that examples miss.
+- Hypothesis fails an example that takes longer than 200 ms by default, and a garbage-collection pause counts. A property test that is not a performance test sets `@settings(deadline=None)`.
 - **Verification**: Run a hypothesis test that exposes a bug (e.g. wrong handling of zero or empty input).
 
 ### Mutation testing
@@ -133,4 +156,5 @@ Everything below applies to library code. The table at the top says which of the
 
 ### Type checker config
 - Configure `mypy.ini` or `pyproject.toml` (e.g. `--disallow-untyped-defs`, `--no-implicit-optional`).
+- Pin the type checker's version with the other development dependencies. A floating lower bound (`mypy>=1.13`) lets a new release fail code nobody changed.
 - **Verification**: Changing a strictness flag should change mypy output as expected.
